@@ -89,6 +89,7 @@ fun HomeScreen(
     recentPages: List<RecentPage> = emptyList(),
     pinnedSites: List<PinnedSite> = emptyList(),
     onOpenSearch: () -> Unit = {},
+    onVoiceSearch: () -> Unit = {},
     onOpenSite: (String) -> Unit = {},
     showClipboardBanner: Boolean = false,
     onOpenClipboardBanner: () -> Unit = {},
@@ -164,6 +165,7 @@ fun HomeScreen(
             Spacer(Modifier.height(20.dp))
             SearchBar(
                 onOpenSearch = onOpenSearch,
+                onVoiceSearch = onVoiceSearch,
                 hasWallpaper = hasWallpaper,
                 frostedGlassEnabled = frostedGlassEnabled,
                 scrollFactor = scrollFactor,
@@ -250,6 +252,7 @@ private fun HomeHeader(onOpenProfile: () -> Unit) {
 @Composable
 private fun SearchBar(
     onOpenSearch: () -> Unit,
+    onVoiceSearch: () -> Unit = {},
     hasWallpaper: Boolean = false,
     frostedGlassEnabled: Boolean = false,
     scrollFactor: Float = 0f,
@@ -297,6 +300,7 @@ private fun SearchBar(
             )
             Spacer(Modifier.width(10.dp))
             Surface(
+                onClick = onVoiceSearch,
                 color = colors.surfaceContainer,
                 shape = CircleShape,
                 modifier = Modifier.size(44.dp),

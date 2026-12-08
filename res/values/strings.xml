@@ -11,6 +11,9 @@
     <string name="browser_loading">Loading</string>
     <string name="home_recent_header">RECENT</string>
     <string name="home_search_mic">Voice search</string>
+    <string name="voice_search_listening">Listening…</string>
+    <string name="voice_search_permission_denied">Microphone permission is required for voice typing</string>
+    <string name="voice_search_unavailable">Voice input unavailable</string>
     <string name="home_profile_avatar">Profile</string>
     <string name="home_pinned_add">Add pinned site slot</string>
 

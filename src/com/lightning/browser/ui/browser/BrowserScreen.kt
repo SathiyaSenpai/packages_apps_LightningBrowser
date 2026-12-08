@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -336,6 +337,12 @@ fun BrowserScreen(
     onDnsResolved: () -> Unit = {},
     focusSignal: Int = 0,
     onFocusConsumed: () -> Unit = {},
+    voiceQuery: String = "",
+    voiceQuerySignal: Int = 0,
+    isVoiceListening: Boolean = false,
+    onVoiceQueryConsumed: () -> Unit = {},
+    onVoiceSearch: () -> Unit = {},
+    onStopVoiceSearch: () -> Unit = {},
     browserVisible: Boolean = true,
     editStartedFromHome: Boolean = false,
     onClearEditFromHome: () -> Unit = {},
@@ -398,7 +405,7 @@ fun BrowserScreen(
     val activeTab = tabs.getOrNull(activeIndex)
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember(activeIndex) { mutableStateOf(false) }
-    val isEditing = editing || focusSignal > 0
+    val isEditing = editing || focusSignal > 0 || voiceQuerySignal > 0
     var query by remember(activeIndex) { mutableStateOf("") }
     var finding by remember(activeIndex) { mutableStateOf(false) }
     var findQuery by remember(activeIndex) { mutableStateOf("") }
@@ -639,6 +646,16 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(voiceQuerySignal) {
+        if (voiceQuerySignal > 0) {
+            finding = false
+            webViews[activeIndex]?.clearMatches()
+            editing = true
+            query = voiceQuery
+            onVoiceQueryConsumed()
+        }
+    }
+
     LaunchedEffect(findSignal) {
         if (findSignal > 0) {
             editing = false
@@ -660,7 +677,14 @@ fun BrowserScreen(
         keyboard?.hide()
     }
 
+    LaunchedEffect(browserVisible) {
+        if (!browserVisible) {
+            onStopVoiceSearch()
+        }
+    }
+
     fun cancelEdit() {
+        onStopVoiceSearch()
         keyboard?.hide()
         if (pendingNewTab) {
             onCancelPendingNewTab()
@@ -756,6 +780,9 @@ fun BrowserScreen(
                 query = activeTab?.url.orEmpty().take(MAX_EDIT_URI_LENGTH)
             },
             onCancel = { cancelEdit() },
+            isVoiceListening = isVoiceListening,
+            onVoiceSearch = onVoiceSearch,
+            onStopVoiceSearch = onStopVoiceSearch,
             onSubmit = {
                 val text = query.trim()
                 if (text.isNotEmpty() && (pendingNewTab || tabs.isNotEmpty())) {
@@ -3165,6 +3192,9 @@ private fun UrlRow(
     onQueryChange: (String) -> Unit,
     onEditStart: () -> Unit,
     onCancel: () -> Unit,
+    isVoiceListening: Boolean = false,
+    onVoiceSearch: () -> Unit = {},
+    onStopVoiceSearch: () -> Unit = {},
     onSubmit: () -> Unit,
     onRefresh: () -> Unit,
     readingMinutes: Int? = null,
@@ -3221,14 +3251,17 @@ private fun UrlRow(
             TextField(
                 value = field,
                 onValueChange = {
+                    if (isVoiceListening) onStopVoiceSearch()
                     field = it
                     onQueryChange(it.text)
                 },
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = stringResource(R.string.home_search_placeholder),
-                        color = colors.onSurfaceVariant,
+                        text = stringResource(
+                            if (isVoiceListening) R.string.voice_search_listening else R.string.home_search_placeholder,
+                        ),
+                        color = if (isVoiceListening) colors.primary else colors.onSurfaceVariant,
                     )
                 },
                 leadingIcon = {
@@ -3236,12 +3269,40 @@ private fun UrlRow(
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
+                        IconButton(onClick = {
+                            if (isVoiceListening) onStopVoiceSearch()
+                            onQueryChange("")
+                        }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.browser_clear_query),
                                 tint = colors.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else if (isVoiceListening) {
+                        Surface(
+                            onClick = onStopVoiceSearch,
+                            color = colors.primaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = stringResource(R.string.home_search_mic),
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = onVoiceSearch) {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = stringResource(R.string.home_search_mic),
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

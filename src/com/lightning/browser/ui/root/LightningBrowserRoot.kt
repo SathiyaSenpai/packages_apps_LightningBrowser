@@ -1,14 +1,17 @@
 package com.lightning.browser.ui.root
 
+import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.os.Bundle
 import android.os.PersistableBundle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.hardware.biometrics.BiometricManager
@@ -19,7 +22,11 @@ import android.os.CancellationSignal
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.webkit.CookieManager
+import androidx.core.content.ContextCompat
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
@@ -248,6 +255,10 @@ fun LightningBrowserRoot(
         )
     }
     var addressFocusSignal by remember { mutableStateOf(0) }
+    var voiceQuery by remember { mutableStateOf("") }
+    var voiceQuerySignal by remember { mutableStateOf(0) }
+    var isVoiceListening by remember { mutableStateOf(false) }
+    var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     var editStartedFromHome by remember { mutableStateOf(false) }
     var editStartedFromTabs by remember { mutableStateOf(false) }
     var clipboardPromptEnabled by remember { mutableStateOf(BrowserStore.loadClipboardPromptEnabled(context)) }
@@ -1466,6 +1477,114 @@ fun LightningBrowserRoot(
         ActivityResultContracts.StartActivityForResult(),
     ) { }
 
+    fun stopVoiceSearch() {
+        isVoiceListening = false
+        speechRecognizer?.stopListening()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+    }
+
+    fun startVoiceSearchNow() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            showBanner(R.string.voice_search_unavailable)
+            return
+        }
+        if (screen == LightningScreen.HOME) {
+            editStartedFromHome = true
+            screen = LightningScreen.BROWSER
+            voiceQuery = ""
+            voiceQuerySignal++
+        }
+        stopVoiceSearch()
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        speechRecognizer = recognizer
+        isVoiceListening = true
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotEmpty()) {
+                    voiceQuery = partial
+                    voiceQuerySignal++
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                val spoken = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (spoken.isNotEmpty()) {
+                    voiceQuery = spoken
+                    voiceQuerySignal++
+                }
+                isVoiceListening = false
+                recognizer.destroy()
+                if (speechRecognizer === recognizer) speechRecognizer = null
+            }
+
+            override fun onError(error: Int) {
+                isVoiceListening = false
+                recognizer.destroy()
+                if (speechRecognizer === recognizer) speechRecognizer = null
+                if (error != SpeechRecognizer.ERROR_NO_MATCH &&
+                    error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                    error != SpeechRecognizer.ERROR_CLIENT
+                ) {
+                    showBanner(R.string.voice_search_unavailable)
+                }
+            }
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        recognizer.startListening(intent)
+    }
+
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startVoiceSearchNow()
+        } else {
+            showBanner(R.string.voice_search_permission_denied)
+        }
+    }
+
+    fun launchVoiceSearch() {
+        if (isVoiceListening) {
+            stopVoiceSearch()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startVoiceSearchNow()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+        }
+    }
+
     val authLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -1774,6 +1893,12 @@ fun LightningBrowserRoot(
                         onDnsResolved = { dnsResolvedCount++ },
                         focusSignal = addressFocusSignal,
                         onFocusConsumed = { addressFocusSignal = 0 },
+                        voiceQuery = voiceQuery,
+                        voiceQuerySignal = voiceQuerySignal,
+                        isVoiceListening = isVoiceListening,
+                        onVoiceQueryConsumed = { voiceQuerySignal = 0 },
+                        onVoiceSearch = { launchVoiceSearch() },
+                        onStopVoiceSearch = { stopVoiceSearch() },
                         browserVisible = screen == LightningScreen.BROWSER,
                         editStartedFromHome = editStartedFromHome,
                         onClearEditFromHome = { editStartedFromHome = false },
@@ -2007,6 +2132,7 @@ fun LightningBrowserRoot(
                             addressFocusSignal++
                             screen = LightningScreen.BROWSER
                         },
+                        onVoiceSearch = { launchVoiceSearch() },
                         onOpenSite = { openSite(it) },
                         showClipboardBanner = showClipboardBanner,
                         onOpenClipboardBanner = {
