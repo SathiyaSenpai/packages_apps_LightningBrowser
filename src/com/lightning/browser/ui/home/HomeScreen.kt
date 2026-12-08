@@ -300,6 +300,8 @@ private fun SearchBar(
                 text = stringResource(R.string.home_search_placeholder),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))

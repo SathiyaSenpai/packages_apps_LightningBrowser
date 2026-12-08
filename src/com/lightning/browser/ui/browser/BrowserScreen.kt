@@ -3285,7 +3285,10 @@ private fun UrlRow(
                         text = stringResource(
                             if (isVoiceListening) R.string.voice_search_listening else R.string.home_search_placeholder,
                         ),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (isVoiceListening) colors.primary else colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 leadingIcon = {
@@ -3305,7 +3308,10 @@ private fun UrlRow(
                             )
                         }
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 4.dp),
+                        ) {
                             if (isVoiceListening) {
                                 Surface(
                                     onClick = onStopVoiceSearch,
@@ -3323,7 +3329,10 @@ private fun UrlRow(
                                     }
                                 }
                             } else {
-                                IconButton(onClick = onVoiceSearch) {
+                                IconButton(
+                                    onClick = onVoiceSearch,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
                                     Icon(
                                         imageVector = Icons.Filled.Mic,
                                         contentDescription = stringResource(R.string.home_search_mic),
@@ -3332,7 +3341,10 @@ private fun UrlRow(
                                     )
                                 }
                             }
-                            IconButton(onClick = onQrScan) {
+                            IconButton(
+                                onClick = onQrScan,
+                                modifier = Modifier.size(36.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Filled.QrCodeScanner,
                                     contentDescription = stringResource(R.string.home_search_qr),
