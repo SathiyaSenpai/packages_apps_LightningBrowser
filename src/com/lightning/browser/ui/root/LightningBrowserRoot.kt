@@ -113,6 +113,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.lightning.browser.ui.browser.QrScannerDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.lightning.browser.IncognitoActivity
@@ -132,6 +133,7 @@ import com.lightning.browser.ui.components.ShapedIcon
 import com.lightning.browser.ui.browser.AppHandlerResolver
 import com.lightning.browser.ui.browser.BrowserDownloads
 import com.lightning.browser.ui.browser.BrowserScreen
+import com.lightning.browser.ui.browser.BrowserSearchTools
 import com.lightning.browser.ui.browser.ClipboardUrlHelper
 import com.lightning.browser.ui.browser.Media3PlayerOverlay
 import com.lightning.browser.ui.browser.Media3Request
@@ -255,10 +257,12 @@ fun LightningBrowserRoot(
         )
     }
     var addressFocusSignal by remember { mutableStateOf(0) }
+    var exitEditSignal by remember { mutableStateOf(0) }
     var voiceQuery by remember { mutableStateOf("") }
     var voiceQuerySignal by remember { mutableStateOf(0) }
     var isVoiceListening by remember { mutableStateOf(false) }
     var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var editStartedFromHome by remember { mutableStateOf(false) }
     var editStartedFromTabs by remember { mutableStateOf(false) }
     var clipboardPromptEnabled by remember { mutableStateOf(BrowserStore.loadClipboardPromptEnabled(context)) }
@@ -1585,6 +1589,29 @@ fun LightningBrowserRoot(
         }
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            showQrScanner = true
+        } else {
+            showBanner(R.string.qr_scanner_permission_denied)
+        }
+    }
+
+    fun launchQrScanner() {
+        if (isVoiceListening) {
+            stopVoiceSearch()
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showQrScanner = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val authLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -1893,12 +1920,17 @@ fun LightningBrowserRoot(
                         onDnsResolved = { dnsResolvedCount++ },
                         focusSignal = addressFocusSignal,
                         onFocusConsumed = { addressFocusSignal = 0 },
-                        voiceQuery = voiceQuery,
-                        voiceQuerySignal = voiceQuerySignal,
-                        isVoiceListening = isVoiceListening,
-                        onVoiceQueryConsumed = { voiceQuerySignal = 0 },
-                        onVoiceSearch = { launchVoiceSearch() },
-                        onStopVoiceSearch = { stopVoiceSearch() },
+                        searchTools = BrowserSearchTools(
+                            voiceQuery = voiceQuery,
+                            voiceQuerySignal = voiceQuerySignal,
+                            isVoiceListening = isVoiceListening,
+                            exitEditSignal = exitEditSignal,
+                            onVoiceQueryConsumed = { voiceQuerySignal = 0 },
+                            onVoiceSearch = { launchVoiceSearch() },
+                            onStopVoiceSearch = { stopVoiceSearch() },
+                            onQrScan = { launchQrScanner() },
+                            onExitEditConsumed = { exitEditSignal = 0 },
+                        ),
                         browserVisible = screen == LightningScreen.BROWSER,
                         editStartedFromHome = editStartedFromHome,
                         onClearEditFromHome = { editStartedFromHome = false },
@@ -2133,6 +2165,7 @@ fun LightningBrowserRoot(
                             screen = LightningScreen.BROWSER
                         },
                         onVoiceSearch = { launchVoiceSearch() },
+                        onQrScan = { launchQrScanner() },
                         onOpenSite = { openSite(it) },
                         showClipboardBanner = showClipboardBanner,
                         onOpenClipboardBanner = {
@@ -3060,6 +3093,31 @@ fun LightningBrowserRoot(
                     onEnterPip = { (context as? com.lightning.browser.MainActivity)?.requestPictureInPicture() },
                     onPlaybackStateChange = onVideoStateChanged,
                     onDismiss = { activeMediaRequest = null },
+                )
+            }
+            if (showQrScanner) {
+                QrScannerDialog(
+                    onResult = { scanned ->
+                        showQrScanner = false
+                        if (scanned.startsWith("http://", ignoreCase = true) ||
+                            scanned.startsWith("https://", ignoreCase = true)
+                        ) {
+                            exitEditSignal++
+                            openSite(scanned)
+                        } else {
+                            if (screen == LightningScreen.HOME) {
+                                editStartedFromHome = true
+                                screen = LightningScreen.BROWSER
+                            }
+                            voiceQuery = scanned
+                            voiceQuerySignal++
+                        }
+                    },
+                    onDismiss = { showQrScanner = false },
+                    onUnavailable = {
+                        showQrScanner = false
+                        showBanner(R.string.qr_scanner_unavailable)
+                    },
                 )
             }
             if (locked) {

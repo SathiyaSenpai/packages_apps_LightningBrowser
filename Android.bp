@@ -24,6 +24,7 @@ android_library {
         "LightningBrowser-media3-exoplayer",
         "LightningBrowser-media3-session",
         "LightningBrowser-media3-ui",
+        "LightningBrowser-zxing-core",
     ],
     kotlincflags: ["-Xjvm-default=all"],
 }
@@ -157,5 +158,12 @@ android_library_import {
         "LightningBrowser-media3-common",
         "androidx.recyclerview_recyclerview",
     ],
+    visibility: ["//visibility:private"],
+}
+
+java_import {
+    name: "LightningBrowser-zxing-core",
+    jars: ["libs/zxing/zxing-core-3.5.3.jar"],
+    sdk_version: "current",
     visibility: ["//visibility:private"],
 }

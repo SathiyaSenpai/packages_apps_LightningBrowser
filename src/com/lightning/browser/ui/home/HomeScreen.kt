@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,6 +91,7 @@ fun HomeScreen(
     pinnedSites: List<PinnedSite> = emptyList(),
     onOpenSearch: () -> Unit = {},
     onVoiceSearch: () -> Unit = {},
+    onQrScan: () -> Unit = {},
     onOpenSite: (String) -> Unit = {},
     showClipboardBanner: Boolean = false,
     onOpenClipboardBanner: () -> Unit = {},
@@ -166,6 +168,7 @@ fun HomeScreen(
             SearchBar(
                 onOpenSearch = onOpenSearch,
                 onVoiceSearch = onVoiceSearch,
+                onQrScan = onQrScan,
                 hasWallpaper = hasWallpaper,
                 frostedGlassEnabled = frostedGlassEnabled,
                 scrollFactor = scrollFactor,
@@ -253,6 +256,7 @@ private fun HomeHeader(onOpenProfile: () -> Unit) {
 private fun SearchBar(
     onOpenSearch: () -> Unit,
     onVoiceSearch: () -> Unit = {},
+    onQrScan: () -> Unit = {},
     hasWallpaper: Boolean = false,
     frostedGlassEnabled: Boolean = false,
     scrollFactor: Float = 0f,
@@ -311,6 +315,22 @@ private fun SearchBar(
                         contentDescription = stringResource(R.string.home_search_mic),
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                onClick = onQrScan,
+                color = colors.surfaceContainer,
+                shape = CircleShape,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCodeScanner,
+                        contentDescription = stringResource(R.string.home_search_qr),
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp),
                     )
                 }
             }

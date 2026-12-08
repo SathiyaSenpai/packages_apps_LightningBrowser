@@ -14,6 +14,12 @@
     <string name="voice_search_listening">Listening…</string>
     <string name="voice_search_permission_denied">Microphone permission is required for voice typing</string>
     <string name="voice_search_unavailable">Voice input unavailable</string>
+    <string name="home_search_qr">Scan QR code</string>
+    <string name="qr_scanner_title">Scan QR code</string>
+    <string name="qr_scanner_hint">Align QR code within the frame</string>
+    <string name="qr_scanner_permission_denied">Camera permission is required to scan QR codes</string>
+    <string name="qr_scanner_unavailable">Camera unavailable</string>
+    <string name="qr_scanner_torch">Toggle flashlight</string>
     <string name="home_profile_avatar">Profile</string>
     <string name="home_pinned_add">Add pinned site slot</string>
 

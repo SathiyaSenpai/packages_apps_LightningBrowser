@@ -80,6 +80,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NorthWest
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tab
@@ -319,6 +320,19 @@ private fun applyDesktopMode(webView: WebView, config: WebConfig, enabled: Boole
 
 data class TabNavState(val canGoBack: Boolean = false, val canGoForward: Boolean = false)
 
+@androidx.compose.runtime.Immutable
+data class BrowserSearchTools(
+    val voiceQuery: String = "",
+    val voiceQuerySignal: Int = 0,
+    val isVoiceListening: Boolean = false,
+    val exitEditSignal: Int = 0,
+    val onVoiceQueryConsumed: () -> Unit = {},
+    val onVoiceSearch: () -> Unit = {},
+    val onStopVoiceSearch: () -> Unit = {},
+    val onQrScan: () -> Unit = {},
+    val onExitEditConsumed: () -> Unit = {},
+)
+
 @Composable
 fun BrowserScreen(
     tabs: SnapshotStateList<BrowserTab>,
@@ -337,12 +351,7 @@ fun BrowserScreen(
     onDnsResolved: () -> Unit = {},
     focusSignal: Int = 0,
     onFocusConsumed: () -> Unit = {},
-    voiceQuery: String = "",
-    voiceQuerySignal: Int = 0,
-    isVoiceListening: Boolean = false,
-    onVoiceQueryConsumed: () -> Unit = {},
-    onVoiceSearch: () -> Unit = {},
-    onStopVoiceSearch: () -> Unit = {},
+    searchTools: BrowserSearchTools = BrowserSearchTools(),
     browserVisible: Boolean = true,
     editStartedFromHome: Boolean = false,
     onClearEditFromHome: () -> Unit = {},
@@ -405,7 +414,7 @@ fun BrowserScreen(
     val activeTab = tabs.getOrNull(activeIndex)
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember(activeIndex) { mutableStateOf(false) }
-    val isEditing = editing || focusSignal > 0 || voiceQuerySignal > 0
+    val isEditing = editing || focusSignal > 0 || searchTools.voiceQuerySignal > 0
     var query by remember(activeIndex) { mutableStateOf("") }
     var finding by remember(activeIndex) { mutableStateOf(false) }
     var findQuery by remember(activeIndex) { mutableStateOf("") }
@@ -646,13 +655,13 @@ fun BrowserScreen(
         }
     }
 
-    LaunchedEffect(voiceQuerySignal) {
-        if (voiceQuerySignal > 0) {
+    LaunchedEffect(searchTools.voiceQuerySignal) {
+        if (searchTools.voiceQuerySignal > 0) {
             finding = false
             webViews[activeIndex]?.clearMatches()
             editing = true
-            query = voiceQuery
-            onVoiceQueryConsumed()
+            query = searchTools.voiceQuery
+            searchTools.onVoiceQueryConsumed()
         }
     }
 
@@ -679,12 +688,22 @@ fun BrowserScreen(
 
     LaunchedEffect(browserVisible) {
         if (!browserVisible) {
-            onStopVoiceSearch()
+            searchTools.onStopVoiceSearch()
+        }
+    }
+
+    LaunchedEffect(searchTools.exitEditSignal) {
+        if (searchTools.exitEditSignal > 0) {
+            onClearEditFromHome()
+            onClearPendingNewTab()
+            editing = false
+            keyboard?.hide()
+            searchTools.onExitEditConsumed()
         }
     }
 
     fun cancelEdit() {
-        onStopVoiceSearch()
+        searchTools.onStopVoiceSearch()
         keyboard?.hide()
         if (pendingNewTab) {
             onCancelPendingNewTab()
@@ -780,9 +799,13 @@ fun BrowserScreen(
                 query = activeTab?.url.orEmpty().take(MAX_EDIT_URI_LENGTH)
             },
             onCancel = { cancelEdit() },
-            isVoiceListening = isVoiceListening,
-            onVoiceSearch = onVoiceSearch,
-            onStopVoiceSearch = onStopVoiceSearch,
+            isVoiceListening = searchTools.isVoiceListening,
+            onVoiceSearch = searchTools.onVoiceSearch,
+            onStopVoiceSearch = searchTools.onStopVoiceSearch,
+            onQrScan = {
+                keyboard?.hide()
+                searchTools.onQrScan()
+            },
             onSubmit = {
                 val text = query.trim()
                 if (text.isNotEmpty() && (pendingNewTab || tabs.isNotEmpty())) {
@@ -3195,6 +3218,7 @@ private fun UrlRow(
     isVoiceListening: Boolean = false,
     onVoiceSearch: () -> Unit = {},
     onStopVoiceSearch: () -> Unit = {},
+    onQrScan: () -> Unit = {},
     onSubmit: () -> Unit,
     onRefresh: () -> Unit,
     readingMinutes: Int? = null,
@@ -3280,30 +3304,42 @@ private fun UrlRow(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                    } else if (isVoiceListening) {
-                        Surface(
-                            onClick = onStopVoiceSearch,
-                            color = colors.primaryContainer,
-                            shape = CircleShape,
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isVoiceListening) {
+                                Surface(
+                                    onClick = onStopVoiceSearch,
+                                    color = colors.primaryContainer,
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Mic,
+                                            contentDescription = stringResource(R.string.home_search_mic),
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(onClick = onVoiceSearch) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Mic,
+                                        contentDescription = stringResource(R.string.home_search_mic),
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onQrScan) {
                                 Icon(
-                                    imageVector = Icons.Filled.Mic,
-                                    contentDescription = stringResource(R.string.home_search_mic),
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(18.dp),
+                                    imageVector = Icons.Filled.QrCodeScanner,
+                                    contentDescription = stringResource(R.string.home_search_qr),
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                        }
-                    } else {
-                        IconButton(onClick = onVoiceSearch) {
-                            Icon(
-                                imageVector = Icons.Filled.Mic,
-                                contentDescription = stringResource(R.string.home_search_mic),
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
                         }
                     }
                 },

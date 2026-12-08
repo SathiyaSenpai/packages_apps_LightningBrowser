@@ -133,6 +133,7 @@ fun AboutScreen(
                 append("• AndroidX Compose, Activity, Lifecycle & WebKit (Apache 2.0)\n")
                 append("• Kotlin & Kotlinx Coroutines (Apache 2.0)\n")
                 append("• Android Framework WebView APIs (Apache 2.0)\n")
+                append("• ZXing Core (Apache 2.0)\n")
                 append("• Bergamot Translator (MPL 2.0) & Marian NMT (MIT): WebAssembly translation engine. Source at ")
                 withLink(
                     LinkAnnotation.Url(
