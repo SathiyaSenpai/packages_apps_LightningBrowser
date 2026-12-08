@@ -51,14 +51,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -103,8 +106,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -1856,17 +1862,14 @@ fun LightningBrowserRoot(
             (screen == LightningScreen.BROWSER && isBottomBarVisible)
         )
     val homeHasWallpaper = screen == LightningScreen.HOME && homeWallpaperEnabled && !incognito
-    val barPadding by animateDpAsState(
-        targetValue = if (showBar &&
-            !(screen == LightningScreen.BROWSER && floatingToolbarsEnabled) &&
-            !homeHasWallpaper
-        ) {
+    val browserBarPadding by animateDpAsState(
+        targetValue = if (screen == LightningScreen.BROWSER && showBar && !floatingToolbarsEnabled) {
             if (isUnifiedBottom) 104.dp else BAR_BOTTOM_PADDING
         } else {
             0.dp
         },
         animationSpec = tween(200),
-        label = "barPadding",
+        label = "browserBarPadding",
     )
     val floatingBannerOffset by animateDpAsState(
         targetValue = if (showBar && screen == LightningScreen.BROWSER && floatingToolbarsEnabled) {
@@ -1898,11 +1901,24 @@ fun LightningBrowserRoot(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (inPictureInPicture) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
-            .padding(bottom = barPadding),
+            .then(if (inPictureInPicture) Modifier else Modifier.navigationBarsPadding()),
     ) {
                 val keepBrowserMounted = screen == LightningScreen.BROWSER || browserEverOpened
                 if (keepBrowserMounted) {
+                    if (screen == LightningScreen.BROWSER && !inPictureInPicture) {
+                        val statusBarBg = if (browserEditing) {
+                            LightningTheme.colors.surface
+                        } else {
+                            LightningTheme.colors.surfaceContainerHigh
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsTopHeight(WindowInsets.statusBars)
+                                .background(statusBarBg)
+                                .align(Alignment.TopCenter),
+                        )
+                    }
                     BrowserScreen(
                         tabs = tabs,
                         activeIndex = activeIndex,
@@ -2088,6 +2104,8 @@ fun LightningBrowserRoot(
                             }
                             screen = LightningScreen.HOME
                         },
+                        modifier = (if (inPictureInPicture) Modifier else Modifier.statusBarsPadding())
+                            .padding(bottom = browserBarPadding),
                     )
                 }
                 if (screen == LightningScreen.BROWSER && !browserEditing && hasActiveWebVideo && !inPictureInPicture && activeMediaRequest == null) {
@@ -2141,13 +2159,16 @@ fun LightningBrowserRoot(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(LightningTheme.colors.surface)
-                            .then(
-                                if (quickArcBackdropBlur > 0.dp) {
-                                    Modifier.blur(quickArcBackdropBlur, BlurredEdgeTreatment.Rectangle)
-                                } else {
-                                    Modifier
-                                },
-                            )
+                            .graphicsLayer {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    val px = quickArcBackdropBlur.toPx()
+                                    renderEffect = if (px > 0.5f) {
+                                        BlurEffect(px, px, TileMode.Decal)
+                                    } else {
+                                        null
+                                    }
+                                }
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -2155,6 +2176,13 @@ fun LightningBrowserRoot(
                             ),
                     ) {
                         Crossfade(targetState = screen, animationSpec = tween(90), modifier = Modifier.fillMaxSize()) { s ->
+                            Box(
+                                modifier = if (s == LightningScreen.HOME || inPictureInPicture) {
+                                    Modifier.fillMaxSize()
+                                } else {
+                                    Modifier.fillMaxSize().statusBarsPadding()
+                                },
+                            ) {
                             when (s) {
                     LightningScreen.HOME -> HomeScreen(
                         recentPages = recentPages,
@@ -2185,7 +2213,7 @@ fun LightningBrowserRoot(
                         homeWallpaperEnabled = homeWallpaperEnabled,
                         homeWallpaperSource = homeWallpaperSource,
                         frostedGlassEnabled = frostedGlassEnabled,
-                        bottomContentPadding = if (homeHasWallpaper && showBar) BAR_BOTTOM_PADDING + 12.dp else 12.dp,
+                        bottomContentPadding = if (showBar) BAR_BOTTOM_PADDING + 12.dp else 12.dp,
                         onRemovePinned = { site ->
                             pinnedSites.remove(site)
                             showBanner(R.string.home_pinned_removed)
@@ -2736,6 +2764,7 @@ fun LightningBrowserRoot(
                         onBack = { navigateBack(LightningScreen.PRIVACY) },
                     )
                     }
+                            }
                         }
                     }
                 }

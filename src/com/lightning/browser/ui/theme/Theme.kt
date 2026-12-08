@@ -107,11 +107,11 @@ fun LightningTheme(
         }
         SideEffect {
             val window = view.context.findActivity()?.window ?: return@SideEffect
-            val barColor = colors.surface.toArgb()
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             @Suppress("DEPRECATION")
-            window.statusBarColor = barColor
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
             @Suppress("DEPRECATION")
-            window.navigationBarColor = barColor
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
