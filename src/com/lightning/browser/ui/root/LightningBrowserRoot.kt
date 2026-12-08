@@ -369,14 +369,20 @@ fun LightningBrowserRoot(
     }
     val screenBackStack = remember { mutableStateListOf<LightningScreen>() }
 
+    var animateSettingsEntrance by remember { mutableStateOf(false) }
+
     fun navigateTo(target: LightningScreen) {
         if (screen != target) {
+            if (target == LightningScreen.SETTINGS) {
+                animateSettingsEntrance = true
+            }
             screenBackStack.add(screen)
             screen = target
         }
     }
 
     fun navigateBack(fallback: LightningScreen = LightningScreen.HOME) {
+        animateSettingsEntrance = false
         screen = if (screenBackStack.isNotEmpty()) {
             screenBackStack.removeAt(screenBackStack.lastIndex)
         } else {
@@ -2535,6 +2541,7 @@ fun LightningBrowserRoot(
                     )
                     LightningScreen.BROWSER -> Unit
                     LightningScreen.SETTINGS -> SettingsRootScreen(
+                        animateEntrance = animateSettingsEntrance,
                         startupBehavior = startupBehavior,
                         themeMode = themeMode,
                         searchEngine = searchEngine,

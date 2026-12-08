@@ -1,5 +1,9 @@
 package com.lightning.browser.ui.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,16 +33,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.lightning.browser.R
 import com.lightning.browser.ui.components.GroupedColumn
 import com.lightning.browser.ui.theme.LightningTheme
@@ -74,6 +82,7 @@ fun SettingsRootScreen(
     onOpenScreenshotSettings: () -> Unit = onOpenControls,
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
+    animateEntrance: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = LightningTheme.colors
@@ -388,50 +397,75 @@ fun SettingsRootScreen(
                 SettingsSearchEntry(Icons.Filled.Info, aboutTitle, stringResource(R.string.settings_about_summary), onClick = onOpenAbout),
             )
 
-            SettingsSection(
-                title = stringResource(R.string.settings_section_browsing_search),
-                topSpacing = false,
-            ) {
-                GroupedColumn(browsingAndSearch.size) { i, shape ->
-                    val entry = browsingAndSearch[i]
-                    SettingsRow(
-                        icon = entry.icon,
-                        title = entry.title,
-                        summary = entry.summary,
-                        onClick = entry.onClick,
-                        shape = shape,
-                        index = i,
-                    )
+            Box(Modifier.settingsSectionEntrance(0, animateEntrance)) {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_browsing_search),
+                    topSpacing = false,
+                ) {
+                    GroupedColumn(browsingAndSearch.size) { i, shape ->
+                        val entry = browsingAndSearch[i]
+                        SettingsRow(
+                            icon = entry.icon,
+                            title = entry.title,
+                            summary = entry.summary,
+                            onClick = entry.onClick,
+                            shape = shape,
+                            index = i,
+                        )
+                    }
                 }
             }
 
-            SettingsSection(title = stringResource(R.string.settings_section_look_feel)) {
-                GroupedColumn(lookAndFeel.size) { i, shape ->
-                    val entry = lookAndFeel[i]
-                    SettingsRow(
-                        icon = entry.icon,
-                        title = entry.title,
-                        summary = entry.summary,
-                        onClick = entry.onClick,
-                        shape = shape,
-                        index = i,
-                    )
+            Box(Modifier.settingsSectionEntrance(1, animateEntrance)) {
+                SettingsSection(title = stringResource(R.string.settings_section_look_feel)) {
+                    GroupedColumn(lookAndFeel.size) { i, shape ->
+                        val entry = lookAndFeel[i]
+                        SettingsRow(
+                            icon = entry.icon,
+                            title = entry.title,
+                            summary = entry.summary,
+                            onClick = entry.onClick,
+                            shape = shape,
+                            index = i,
+                        )
+                    }
                 }
             }
 
-            SettingsSection(title = stringResource(R.string.settings_section_privacy_about)) {
-                GroupedColumn(privacyAndAbout.size) { i, shape ->
-                    val entry = privacyAndAbout[i]
-                    SettingsRow(
-                        icon = entry.icon,
-                        title = entry.title,
-                        summary = entry.summary,
-                        onClick = entry.onClick,
-                        shape = shape,
-                        index = i,
-                    )
+            Box(Modifier.settingsSectionEntrance(2, animateEntrance)) {
+                SettingsSection(title = stringResource(R.string.settings_section_privacy_about)) {
+                    GroupedColumn(privacyAndAbout.size) { i, shape ->
+                        val entry = privacyAndAbout[i]
+                        SettingsRow(
+                            icon = entry.icon,
+                            title = entry.title,
+                            summary = entry.summary,
+                            onClick = entry.onClick,
+                            shape = shape,
+                            index = i,
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Modifier.settingsSectionEntrance(index: Int, animate: Boolean): Modifier {
+    val progress = remember { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(animate) {
+        if (animate && progress.value < 1f) {
+            delay(index * 28L)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+    return graphicsLayer {
+        val p = progress.value
+        alpha = 0.35f + 0.65f * p
+        translationY = (1f - p) * 14.dp.toPx()
     }
 }
