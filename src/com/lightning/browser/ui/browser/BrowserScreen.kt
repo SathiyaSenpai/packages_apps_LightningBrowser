@@ -37,6 +37,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -106,6 +107,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -154,6 +156,7 @@ import com.lightning.browser.ui.BrowserStore
 import com.lightning.browser.ui.components.GroupedColumn
 import com.lightning.browser.ui.components.MorphLoader
 import com.lightning.browser.ui.components.ShapedIcon
+import com.lightning.browser.ui.theme.GlassTier
 import com.lightning.browser.ui.theme.rememberLightningHaptics
 import com.lightning.browser.ui.components.TonalIconButton
 import com.lightning.browser.ui.home.ChipTone
@@ -868,6 +871,20 @@ fun BrowserScreen(
             }
         }
 
+        val haptics = rememberLightningHaptics()
+        val activeUrl = activeTab?.url.orEmpty()
+        val isWebpage = activeUrl.startsWith("http://", ignoreCase = true) ||
+            activeUrl.startsWith("https://", ignoreCase = true)
+        val pullToRefreshEnabled = browserVisible && !isEditing && !finding && !inPictureInPicture && isWebpage
+        var pullProgress by remember(activeIndex) { mutableFloatStateOf(0f) }
+        var pullDragging by remember(activeIndex) { mutableStateOf(false) }
+        var pullThresholdHapticFired by remember(activeIndex) { mutableStateOf(false) }
+        val animatedPull by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = pullProgress,
+            animationSpec = if (pullDragging) snap() else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+            label = "pullRefresh",
+        )
+
         Box(Modifier.weight(1f)) {
             if (activeTab == null || activeTab.url.isEmpty() || (isEditing && webViews[activeIndex] == null)) {
                 EmptyBrowser()
@@ -1007,6 +1024,29 @@ fun BrowserScreen(
                             onOpenMedia = onOpenMedia,
                             onWebViewTouch = { if (isActive) onWebViewTouch() },
                             onWebViewSwipe = { if (isActive) onWebViewSwipe() },
+                            pullToRefreshEnabled = isActive && pullToRefreshEnabled,
+                            onPullToRefreshMove = { p ->
+                                if (isActive) {
+                                    pullDragging = true
+                                    pullProgress = p
+                                    if (p >= 1f && !pullThresholdHapticFired) {
+                                        pullThresholdHapticFired = true
+                                        haptics.confirm()
+                                    } else if (p < 0.9f) {
+                                        pullThresholdHapticFired = false
+                                    }
+                                }
+                            },
+                            onPullToRefreshRelease = { shouldRefresh ->
+                                if (isActive) {
+                                    pullDragging = false
+                                    pullThresholdHapticFired = false
+                                    pullProgress = 0f
+                                    if (shouldRefresh && pullToRefreshEnabled) {
+                                        webViews[activeIndex]?.reload()
+                                    }
+                                }
+                            },
                             onFavicon = { bmp ->
                                 favicons[idx] = bmp?.let { capFaviconBitmap(it) }
                             },
@@ -1044,6 +1084,51 @@ fun BrowserScreen(
                                     }
                                 },
                         )
+                    }
+                }
+            }
+            if (animatedPull > 0.01f) {
+                val topClearance = if (isFloatingTopBar && topBarVisible) 68.dp else 12.dp
+                val ready = pullProgress >= 1f
+                val isDark = LightningTheme.isDark
+                val frosted = LightningTheme.frostedGlass
+                val colors = LightningTheme.colors
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(4f)
+                        .graphicsLayer {
+                            val travelPx = (topClearance + 56.dp).toPx() * animatedPull.coerceAtMost(1.3f) - 48.dp.toPx()
+                            translationY = travelPx
+                            alpha = (animatedPull * 2.2f).coerceIn(0f, 1f)
+                        },
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (frosted) glassFillColor(colors, isDark, tier = GlassTier.OVERLAY) else colors.surfaceContainerHigh,
+                        border = if (frosted) BorderStroke(1.dp, glassBorderBrush(isDark)) else null,
+                        shadowElevation = if (frosted) 0.dp else 6.dp,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .graphicsLayer {
+                                val s = if (ready) 1.08f else (0.85f + 0.15f * animatedPull.coerceAtMost(1f))
+                                scaleX = s
+                                scaleY = s
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.browser_refresh),
+                                tint = if (ready) colors.primary else colors.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        rotationZ = animatedPull * 360f
+                                    },
+                            )
+                        }
                     }
                 }
             }
@@ -2386,6 +2471,9 @@ private fun BrowserPage(
     onOpenMedia: (String, String) -> Unit,
     onWebViewTouch: () -> Unit = {},
     onWebViewSwipe: () -> Unit = {},
+    pullToRefreshEnabled: Boolean = false,
+    onPullToRefreshMove: (Float) -> Unit = {},
+    onPullToRefreshRelease: (Boolean) -> Unit = {},
     onFavicon: (Bitmap?) -> Unit = {},
     onRendererGone: () -> Unit = {},
     inPictureInPicture: Boolean = false,
@@ -2446,6 +2534,9 @@ private fun BrowserPage(
                     this.onOpenMedia = onOpenMedia
                     this.onWebViewTouch = onWebViewTouch
                     this.onWebViewSwipe = onWebViewSwipe
+                    this.pullToRefreshEnabled = pullToRefreshEnabled
+                    this.onPullToRefreshMove = onPullToRefreshMove
+                    this.onPullToRefreshRelease = onPullToRefreshRelease
                     this.onFavicon = onFavicon
                     this.onVideoStateChanged = onVideoStateChanged
                 }
@@ -3057,6 +3148,9 @@ private fun BrowserPage(
                 config.onOpenMedia = onOpenMedia
                 config.onWebViewTouch = onWebViewTouch
                 config.onWebViewSwipe = onWebViewSwipe
+                config.pullToRefreshEnabled = pullToRefreshEnabled
+                config.onPullToRefreshMove = onPullToRefreshMove
+                config.onPullToRefreshRelease = onPullToRefreshRelease
                 config.onFavicon = onFavicon
                 config.onVideoStateChanged = onVideoStateChanged
                 (wv as? ScrollingGestureWebView)?.updateSystemGestureExclusion()
@@ -4380,9 +4474,13 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
 
     private var singleTouchTracking = false
     private var singleTouchSwiped = false
+    private var singleTouchStartX = 0f
     private var singleTouchStartY = 0f
     private var singleTouchLastY = 0f
     private var singleTouchLastScrollY = 0
+    private var pullEligible = false
+    private var pullActive = false
+    private var pullProgress = 0f
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -4415,9 +4513,13 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                     cfg.onWebViewTouch()
                     singleTouchTracking = true
                     singleTouchSwiped = false
+                    singleTouchStartX = ev.x
                     singleTouchStartY = ev.y
                     singleTouchLastY = ev.y
                     singleTouchLastScrollY = scrollY
+                    pullEligible = cfg.pullToRefreshEnabled && scrollY == 0 && !canScrollVertically(-1)
+                    pullActive = false
+                    pullProgress = 0f
                 }
                 MotionEvent.ACTION_MOVE -> {
                     cfg.onWebViewTouch()
@@ -4425,6 +4527,30 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                         val currentScrollY = scrollY
                         val dy = ev.y - singleTouchLastY
                         val totalDown = ev.y - singleTouchStartY
+                        val totalDx = kotlin.math.abs(ev.x - singleTouchStartX)
+                        if (pullEligible && !pullActive && totalDown > touchSlop && totalDown > totalDx &&
+                            currentScrollY == 0 && !canScrollVertically(-1)
+                        ) {
+                            pullActive = true
+                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                        }
+                        if (pullActive) {
+                            if (totalDown <= 0f) {
+                                pullProgress = 0f
+                                cfg.onPullToRefreshMove(0f)
+                            } else {
+                                val thresholdPx = 76f * resources.displayMetrics.density
+                                val raw = (totalDown - touchSlop).coerceAtLeast(0f) / thresholdPx
+                                val damped = if (raw <= 1f) raw else 1f + (raw - 1f) * 0.35f
+                                pullProgress = damped.coerceIn(0f, 1.45f)
+                                cfg.onPullToRefreshMove(pullProgress)
+                            }
+                            singleTouchLastY = ev.y
+                            singleTouchLastScrollY = currentScrollY
+                            return true
+                        }
                         if (!singleTouchSwiped && totalDown > touchSlop) {
                             singleTouchSwiped = true
                             cfg.onWebViewSwipe()
@@ -4442,12 +4568,27 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                     cfg.onWebViewTouch()
                     singleTouchTracking = false
                     singleTouchSwiped = false
+                    if (pullActive) {
+                        val shouldRefresh = ev.actionMasked == MotionEvent.ACTION_UP && pullProgress >= 1f
+                        pullActive = false
+                        pullEligible = false
+                        pullProgress = 0f
+                        cfg.onPullToRefreshRelease(shouldRefresh)
+                        return true
+                    }
+                    pullEligible = false
                 }
             }
         } else {
             cfg.onWebViewTouch()
             singleTouchTracking = false
             singleTouchSwiped = false
+            if (pullActive) {
+                pullActive = false
+                pullProgress = 0f
+                cfg.onPullToRefreshRelease(false)
+            }
+            pullEligible = false
         }
 
         val trigger = cfg.screenshotTrigger

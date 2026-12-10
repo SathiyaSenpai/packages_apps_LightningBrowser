@@ -62,6 +62,9 @@ class WebConfig(
     var onVideoStateChanged: (playing: Boolean, width: Int, height: Int) -> Unit = { _, _, _ -> }
     var onWebViewTouch: () -> Unit = {}
     var onWebViewSwipe: () -> Unit = {}
+    var pullToRefreshEnabled: Boolean = false
+    var onPullToRefreshMove: (Float) -> Unit = {}
+    var onPullToRefreshRelease: (Boolean) -> Unit = {}
     var onFavicon: (Bitmap?) -> Unit = {}
     var lastUserTouchAt: Long = 0L
     var suppressScrollHideUntil: Long = 0L
