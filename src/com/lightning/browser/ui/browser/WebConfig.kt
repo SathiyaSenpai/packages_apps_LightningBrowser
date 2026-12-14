@@ -59,6 +59,7 @@ class WebConfig(
     var onRequestSiteNotification: (String, android.webkit.WebView) -> Unit = { _, _ -> }
     var onMailtoPrompt: (Uri) -> Unit = {}
     var onOpenMedia: (url: String, title: String) -> Unit = { _, _ -> }
+    var onOpenInNewTab: (String) -> Unit = {}
     var onVideoStateChanged: (playing: Boolean, width: Int, height: Int) -> Unit = { _, _, _ -> }
     var onWebViewTouch: () -> Unit = {}
     var onWebViewSwipe: () -> Unit = {}

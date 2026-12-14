@@ -1060,6 +1060,7 @@ fun BrowserScreen(
                             screenshotTrigger = screenshotTrigger,
                             onTriggerScrollingScreenshot = onTriggerScrollingScreenshot,
                             onOpenMedia = onOpenMedia,
+                            onOpenInNewTab = onOpenInNewTab,
                             onWebViewTouch = { if (isActive) onWebViewTouch() },
                             onWebViewSwipe = { if (isActive) onWebViewSwipe() },
                             pullToRefreshEnabled = isActive && pullToRefreshEnabled && !pullRefreshing,
@@ -2511,6 +2512,7 @@ private fun BrowserPage(
     screenshotTrigger: BrowserStore.ScreenshotTrigger,
     onTriggerScrollingScreenshot: () -> Unit,
     onOpenMedia: (String, String) -> Unit,
+    onOpenInNewTab: (String) -> Unit = {},
     onWebViewTouch: () -> Unit = {},
     onWebViewSwipe: () -> Unit = {},
     pullToRefreshEnabled: Boolean = false,
@@ -2574,6 +2576,7 @@ private fun BrowserPage(
                     this.screenshotTrigger = screenshotTrigger
                     this.onScrollingScreenshot = onTriggerScrollingScreenshot
                     this.onOpenMedia = onOpenMedia
+                    this.onOpenInNewTab = onOpenInNewTab
                     this.onWebViewTouch = onWebViewTouch
                     this.onWebViewSwipe = onWebViewSwipe
                     this.pullToRefreshEnabled = pullToRefreshEnabled
@@ -2724,7 +2727,61 @@ private fun BrowserPage(
                         isUserGesture: Boolean,
                         resultMsg: android.os.Message?,
                     ): Boolean {
+                        val hit = view?.hitTestResult
+                        val hitUrl = hit?.extra
+                        if (!isDialog &&
+                            (hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                            hitUrl != null &&
+                            (hitUrl.startsWith("http://", ignoreCase = true) ||
+                                hitUrl.startsWith("https://", ignoreCase = true))
+                        ) {
+                            config.onOpenInNewTab(hitUrl)
+                            return false
+                        }
                         val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                        if (!isDialog) {
+                            var handled = false
+                            val resolverWebView = WebView(context)
+                            resolverWebView.settings.javaScriptEnabled = true
+                            resolverWebView.webViewClient = object : WebViewClient() {
+                                private fun openOnce(url: String?) {
+                                    if (handled || url.isNullOrBlank() || url == "about:blank") return
+                                    if (url.startsWith("http://", ignoreCase = true) ||
+                                        url.startsWith("https://", ignoreCase = true)
+                                    ) {
+                                        handled = true
+                                        config.onOpenInNewTab(url)
+                                        resolverWebView.post {
+                                            runCatching {
+                                                resolverWebView.stopLoading()
+                                                resolverWebView.destroy()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    v: WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                ): Boolean {
+                                    val targetUrl = request?.url?.toString()
+                                    openOnce(targetUrl)
+                                    return true
+                                }
+
+                                override fun onPageStarted(
+                                    v: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?,
+                                ) {
+                                    openOnce(url)
+                                }
+                            }
+                            transport.webView = resolverWebView
+                            resultMsg.sendToTarget()
+                            return true
+                        }
                         val popupDialog = android.app.Dialog(
                             context,
                             android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen,
@@ -3188,6 +3245,7 @@ private fun BrowserPage(
                 config.screenshotTrigger = screenshotTrigger
                 config.onScrollingScreenshot = onTriggerScrollingScreenshot
                 config.onOpenMedia = onOpenMedia
+                config.onOpenInNewTab = onOpenInNewTab
                 config.onWebViewTouch = onWebViewTouch
                 config.onWebViewSwipe = onWebViewSwipe
                 config.pullToRefreshEnabled = pullToRefreshEnabled
