@@ -878,12 +878,50 @@ fun BrowserScreen(
         val pullToRefreshEnabled = browserVisible && !isEditing && !finding && !inPictureInPicture && isWebpage
         var pullProgress by remember(activeIndex) { mutableFloatStateOf(0f) }
         var pullDragging by remember(activeIndex) { mutableStateOf(false) }
+        var pullRefreshing by remember(activeIndex) { mutableStateOf(false) }
+        var pullFadingOut by remember(activeIndex) { mutableStateOf(false) }
         var pullThresholdHapticFired by remember(activeIndex) { mutableStateOf(false) }
         val animatedPull by androidx.compose.animation.core.animateFloatAsState(
             targetValue = pullProgress,
             animationSpec = if (pullDragging) snap() else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
             label = "pullRefresh",
         )
+        val pullSpinTransition = rememberInfiniteTransition(label = "pullSpin")
+        val pullSpinAngle by pullSpinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = androidx.compose.animation.core.LinearEasing),
+            ),
+            label = "pullSpinAngle",
+        )
+        val pullExitScale by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (pullFadingOut) 0.5f else 1f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "pullExitScale",
+        )
+        val pullExitAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (pullFadingOut) 0f else 1f,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "pullExitAlpha",
+        )
+
+        LaunchedEffect(pullRefreshing, activeIndex) {
+            if (pullRefreshing) {
+                val startedAt = android.os.SystemClock.uptimeMillis()
+                delay(450L)
+                while ((progress[activeIndex] ?: 100) < 100 &&
+                    (android.os.SystemClock.uptimeMillis() - startedAt) < 1500L
+                ) {
+                    delay(60L)
+                }
+                pullFadingOut = true
+                delay(200L)
+                pullRefreshing = false
+                pullFadingOut = false
+                pullProgress = 0f
+            }
+        }
 
         Box(Modifier.weight(1f)) {
             if (activeTab == null || activeTab.url.isEmpty() || (isEditing && webViews[activeIndex] == null)) {
@@ -1024,9 +1062,10 @@ fun BrowserScreen(
                             onOpenMedia = onOpenMedia,
                             onWebViewTouch = { if (isActive) onWebViewTouch() },
                             onWebViewSwipe = { if (isActive) onWebViewSwipe() },
-                            pullToRefreshEnabled = isActive && pullToRefreshEnabled,
+                            pullToRefreshEnabled = isActive && pullToRefreshEnabled && !pullRefreshing,
                             onPullToRefreshMove = { p ->
-                                if (isActive) {
+                                if (isActive && !pullRefreshing) {
+                                    pullFadingOut = false
                                     pullDragging = true
                                     pullProgress = p
                                     if (p >= 1f && !pullThresholdHapticFired) {
@@ -1038,12 +1077,15 @@ fun BrowserScreen(
                                 }
                             },
                             onPullToRefreshRelease = { shouldRefresh ->
-                                if (isActive) {
+                                if (isActive && !pullRefreshing) {
                                     pullDragging = false
                                     pullThresholdHapticFired = false
-                                    pullProgress = 0f
                                     if (shouldRefresh && pullToRefreshEnabled) {
+                                        pullProgress = 1f
+                                        pullRefreshing = true
                                         webViews[activeIndex]?.reload()
+                                    } else {
+                                        pullProgress = 0f
                                     }
                                 }
                             },
@@ -1087,9 +1129,9 @@ fun BrowserScreen(
                     }
                 }
             }
-            if (animatedPull > 0.01f) {
+            if (animatedPull > 0.01f || pullRefreshing || pullFadingOut) {
                 val topClearance = if (isFloatingTopBar && topBarVisible) 68.dp else 12.dp
-                val ready = pullProgress >= 1f
+                val ready = pullProgress >= 1f || pullRefreshing
                 val isDark = LightningTheme.isDark
                 val frosted = LightningTheme.frostedGlass
                 val colors = LightningTheme.colors
@@ -1101,7 +1143,7 @@ fun BrowserScreen(
                         .graphicsLayer {
                             val travelPx = (topClearance + 56.dp).toPx() * animatedPull.coerceAtMost(1.3f) - 48.dp.toPx()
                             translationY = travelPx
-                            alpha = (animatedPull * 2.2f).coerceIn(0f, 1f)
+                            alpha = (animatedPull * 2.2f).coerceIn(0f, 1f) * pullExitAlpha
                         },
                 ) {
                     Surface(
@@ -1112,7 +1154,7 @@ fun BrowserScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .graphicsLayer {
-                                val s = if (ready) 1.08f else (0.85f + 0.15f * animatedPull.coerceAtMost(1f))
+                                val s = (if (ready) 1.08f else (0.85f + 0.15f * animatedPull.coerceAtMost(1f))) * pullExitScale
                                 scaleX = s
                                 scaleY = s
                             },
@@ -1125,7 +1167,7 @@ fun BrowserScreen(
                                 modifier = Modifier
                                     .size(22.dp)
                                     .graphicsLayer {
-                                        rotationZ = animatedPull * 360f
+                                        rotationZ = if (pullRefreshing || pullFadingOut) pullSpinAngle else animatedPull * 360f
                                     },
                             )
                         }
@@ -4532,6 +4574,11 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                             currentScrollY == 0 && !canScrollVertically(-1)
                         ) {
                             pullActive = true
+                            if (!singleTouchSwiped) {
+                                singleTouchSwiped = true
+                                cfg.onWebViewSwipe()
+                            }
+                            cfg.onScrolled(0, -(totalDown.toInt().coerceAtLeast(1)))
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
