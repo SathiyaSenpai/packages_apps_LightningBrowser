@@ -48,9 +48,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TabUnselected
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -257,7 +257,7 @@ fun TabSwitcherScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(
-                            start = 20.dp, top = 8.dp, end = 20.dp, bottom = 96.dp,
+                            start = 20.dp, top = 8.dp, end = 20.dp, bottom = 172.dp,
                         ),
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -286,9 +286,9 @@ fun TabSwitcherScreen(
             exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 24.dp),
+                .padding(end = 20.dp, bottom = 100.dp),
         ) {
-            LargeFloatingActionButton(
+            FloatingActionButton(
                 onClick = onNewTab,
                 shape = ExpressiveShapes.Cookie9,
                 containerColor = colors.primary,
@@ -297,7 +297,7 @@ fun TabSwitcherScreen(
                 Icon(
                     Icons.Filled.Add,
                     contentDescription = stringResource(R.string.bar_new_tab),
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
