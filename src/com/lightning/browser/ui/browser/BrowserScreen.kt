@@ -17,6 +17,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -571,6 +572,64 @@ fun BrowserScreen(
         ActivityResultContracts.RequestPermission(),
     ) { }
 
+    var pendingFileChooserCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callback = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        if (callback != null) {
+            val clip = result.data?.clipData
+            val uris = if (result.resultCode == android.app.Activity.RESULT_OK && clip != null && clip.itemCount > 0) {
+                Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+            } else {
+                WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            }
+            callback.onReceiveValue(uris)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingFileChooserCallback?.onReceiveValue(null)
+            pendingFileChooserCallback = null
+        }
+    }
+
+    fun openFileChooser(
+        callback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams,
+    ): Boolean {
+        pendingFileChooserCallback?.onReceiveValue(null)
+        pendingFileChooserCallback = callback
+        val intent = runCatching { params.createIntent() }.getOrElse {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+        }
+        val accepted = params.acceptTypes
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinct()
+            .orEmpty()
+        if (accepted.size > 1) {
+            intent.type = "*/*"
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, accepted.toTypedArray())
+        }
+        if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        return try {
+            fileChooserLauncher.launch(intent)
+            true
+        } catch (_: Exception) {
+            pendingFileChooserCallback = null
+            callback.onReceiveValue(null)
+            false
+        }
+    }
+
     fun proceedDownload(
         url: String,
         userAgent: String?,
@@ -1055,6 +1114,7 @@ fun BrowserScreen(
                                 }
                             },
                             onMailtoPrompt = { uri -> mailtoPromptUri = uri },
+                            onShowFileChooser = ::openFileChooser,
                             onVideoStateChanged = onVideoStateChanged,
                             scrollingScreenshotEnabled = scrollingScreenshotEnabled,
                             screenshotTrigger = screenshotTrigger,
@@ -2507,6 +2567,7 @@ private fun BrowserPage(
     onPrintRequest: () -> Unit,
     onRequestSiteNotification: (String, WebView) -> Unit = { _, _ -> },
     onMailtoPrompt: (Uri) -> Unit,
+    onShowFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean = { _, _ -> false },
     onVideoStateChanged: (Boolean, Int, Int) -> Unit,
     scrollingScreenshotEnabled: Boolean,
     screenshotTrigger: BrowserStore.ScreenshotTrigger,
@@ -2583,6 +2644,7 @@ private fun BrowserPage(
                     this.onPullToRefreshMove = onPullToRefreshMove
                     this.onPullToRefreshRelease = onPullToRefreshRelease
                     this.onFavicon = onFavicon
+                    this.onShowFileChooser = onShowFileChooser
                     this.onVideoStateChanged = onVideoStateChanged
                 }
                 tag = config
@@ -2721,6 +2783,15 @@ private fun BrowserPage(
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        webView: WebView?,
+                        filePathCallback: ValueCallback<Array<Uri>>?,
+                        fileChooserParams: FileChooserParams?,
+                    ): Boolean {
+                        if (filePathCallback == null || fileChooserParams == null) return false
+                        return config.onShowFileChooser(filePathCallback, fileChooserParams)
+                    }
+
                     override fun onCreateWindow(
                         view: WebView?,
                         isDialog: Boolean,
@@ -3241,6 +3312,7 @@ private fun BrowserPage(
                 config.onPrintRequest = onPrintRequest
                 config.onRequestSiteNotification = onRequestSiteNotification
                 config.onMailtoPrompt = onMailtoPrompt
+                config.onShowFileChooser = onShowFileChooser
                 config.scrollingScreenshotEnabled = scrollingScreenshotEnabled
                 config.screenshotTrigger = screenshotTrigger
                 config.onScrollingScreenshot = onTriggerScrollingScreenshot

@@ -18,6 +18,8 @@ package com.lightning.browser.ui.browser
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import androidx.webkit.ScriptHandler
 import com.lightning.browser.ui.BrowserStore
 import com.lightning.browser.ui.tabs.BrowserTab
@@ -58,6 +60,7 @@ class WebConfig(
     var onPrintRequest: () -> Unit = {}
     var onRequestSiteNotification: (String, android.webkit.WebView) -> Unit = { _, _ -> }
     var onMailtoPrompt: (Uri) -> Unit = {}
+    var onShowFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean = { _, _ -> false }
     var onOpenMedia: (url: String, title: String) -> Unit = { _, _ -> }
     var onOpenInNewTab: (String) -> Unit = {}
     var onVideoStateChanged: (playing: Boolean, width: Int, height: Int) -> Unit = { _, _, _ -> }
