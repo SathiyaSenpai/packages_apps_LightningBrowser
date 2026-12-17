@@ -343,6 +343,7 @@
     <string name="downloads_storage_title">All files access</string>
     <string name="downloads_storage_summary">Lets Lightning save files to the internal Download folder.</string>
     <string name="downloads_storage_grant">Grant access</string>
+    <string name="downloads_storage_required">Storage permission is required to save downloads</string>
     <string name="downloads_empty">No downloads yet</string>
     <string name="downloads_empty_detail">Files you download will appear here.</string>
     <string name="download_pause">Pause</string>

@@ -52,11 +52,14 @@ object BrowserDownloads {
     fun hasFileAccess(context: Context): Boolean =
         Environment.isExternalStorageManager()
 
-    fun requestFileAccess(context: Context) {
-        val intent = Intent(
+    fun fileAccessIntent(context: Context): Intent =
+        Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:${context.packageName}"),
         )
+
+    fun requestFileAccess(context: Context) {
+        val intent = fileAccessIntent(context)
         runCatching { context.startActivity(intent) }.onFailure {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))

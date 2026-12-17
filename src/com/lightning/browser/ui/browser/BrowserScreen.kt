@@ -433,6 +433,8 @@ fun BrowserScreen(
     val lastToggle = remember { longArrayOf(0L) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
+    var pendingStorageDownload by remember { mutableStateOf<PendingDownload?>(null) }
+    var storageAccessPrompt by remember { mutableStateOf<PendingDownload?>(null) }
     var downloadConfirmPrompt by remember { mutableStateOf<PendingDownload?>(null) }
     var mailtoPromptUri by remember { mutableStateOf<Uri?>(null) }
     var duplicateDownload by remember { mutableStateOf<DuplicateDownloadPrompt?>(null) }
@@ -563,7 +565,14 @@ fun BrowserScreen(
         val request = pendingDownload
         pendingDownload = null
         if (granted && request != null) {
-            enqueueChecked(request.url, request.userAgent, request.contentDisposition, request.mimeType)
+            enqueueChecked(
+                request.url,
+                request.userAgent,
+                request.contentDisposition,
+                request.mimeType,
+                request.overrideFileName,
+                request.overrideRelativePath,
+            )
         }
     }
 
@@ -638,6 +647,17 @@ fun BrowserScreen(
         overrideFileName: String? = null,
         overrideRelativePath: String? = null,
     ) {
+        if (!BrowserDownloads.hasFileAccess(context)) {
+            storageAccessPrompt = PendingDownload(
+                url = url,
+                userAgent = userAgent,
+                contentDisposition = contentDisposition,
+                mimeType = mimeType,
+                overrideFileName = overrideFileName,
+                overrideRelativePath = overrideRelativePath,
+            )
+            return
+        }
         if (url.startsWith("data:", ignoreCase = true)) {
             enqueueChecked(url, userAgent, contentDisposition, mimeType, overrideFileName, overrideRelativePath)
             return
@@ -645,10 +665,50 @@ fun BrowserScreen(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            pendingDownload = PendingDownload(url, userAgent, contentDisposition, mimeType)
+            pendingDownload = PendingDownload(
+                url = url,
+                userAgent = userAgent,
+                contentDisposition = contentDisposition,
+                mimeType = mimeType,
+                overrideFileName = overrideFileName,
+                overrideRelativePath = overrideRelativePath,
+            )
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             enqueueChecked(url, userAgent, contentDisposition, mimeType, overrideFileName, overrideRelativePath)
+        }
+    }
+
+    val storageAccessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val pending = pendingStorageDownload
+        pendingStorageDownload = null
+        if (pending != null) {
+            if (BrowserDownloads.hasFileAccess(context)) {
+                if (pending.isBlobData) {
+                    val saved = BrowserDownloads.saveDataOrBlob(
+                        context,
+                        pending.url,
+                        pending.blobFileName ?: "download",
+                        pending.mimeType.orEmpty(),
+                    )
+                    if (saved) {
+                        pending.blobFileName?.let { showDownloadFinished(it) }
+                    }
+                } else {
+                    proceedDownload(
+                        pending.url,
+                        pending.userAgent,
+                        pending.contentDisposition,
+                        pending.mimeType,
+                        pending.overrideFileName,
+                        pending.overrideRelativePath,
+                    )
+                }
+            } else {
+                onShowMessage(context.getString(R.string.downloads_storage_required))
+            }
         }
     }
 
@@ -1677,12 +1737,16 @@ fun BrowserScreen(
                         val finalName = draftName.trim().ifEmpty { initialName }
                         downloadConfirmPrompt = null
                         if (pending.isBlobData) {
-                            BrowserDownloads.saveDataOrBlob(
-                                context,
-                                pending.url,
-                                finalName,
-                                pending.mimeType.orEmpty(),
-                            )
+                            if (!BrowserDownloads.hasFileAccess(context)) {
+                                storageAccessPrompt = pending.copy(blobFileName = finalName)
+                            } else {
+                                BrowserDownloads.saveDataOrBlob(
+                                    context,
+                                    pending.url,
+                                    finalName,
+                                    pending.mimeType.orEmpty(),
+                                )
+                            }
                         } else {
                             proceedDownload(
                                 pending.url,
@@ -1696,6 +1760,46 @@ fun BrowserScreen(
                     }) {
                         Text(stringResource(R.string.dl_prompt_save), color = colors.primary)
                     }
+                }
+            },
+        )
+    }
+
+    storageAccessPrompt?.let { pending ->
+        val colors = LightningTheme.colors
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { storageAccessPrompt = null },
+            title = { Text(stringResource(R.string.downloads_storage_title), color = colors.onSurface) },
+            text = {
+                Text(
+                    text = stringResource(R.string.downloads_storage_summary),
+                    color = colors.onSurfaceVariant,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { storageAccessPrompt = null }) {
+                    Text(stringResource(R.string.dns_custom_cancel), color = colors.primary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    storageAccessPrompt = null
+                    pendingStorageDownload = pending
+                    val intent = BrowserDownloads.fileAccessIntent(context)
+                    runCatching {
+                        storageAccessLauncher.launch(intent)
+                    }.onFailure {
+                        runCatching {
+                            storageAccessLauncher.launch(
+                                Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                            )
+                        }.onFailure {
+                            pendingStorageDownload = null
+                            onShowMessage(context.getString(R.string.downloads_storage_required))
+                        }
+                    }
+                }) {
+                    Text(stringResource(R.string.downloads_storage_grant), color = colors.primary)
                 }
             },
         )
@@ -4290,6 +4394,8 @@ private data class PendingDownload(
     val mimeType: String?,
     val isBlobData: Boolean = false,
     val blobFileName: String? = null,
+    val overrideFileName: String? = null,
+    val overrideRelativePath: String? = null,
 )
 
 private sealed class DuplicateDownloadPrompt(
