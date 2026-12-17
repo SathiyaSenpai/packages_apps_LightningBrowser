@@ -4578,6 +4578,7 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
     private var singleTouchStartY = 0f
     private var singleTouchLastY = 0f
     private var singleTouchLastScrollY = 0
+    private var pullGeneration = 0
     private var pullEligible = false
     private var pullActive = false
     private var pullProgress = 0f
@@ -4617,9 +4618,51 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                     singleTouchStartY = ev.y
                     singleTouchLastY = ev.y
                     singleTouchLastScrollY = scrollY
-                    pullEligible = cfg.pullToRefreshEnabled && scrollY == 0 && !canScrollVertically(-1)
+                    pullGeneration++
+                    val gen = pullGeneration
+                    pullEligible = false
                     pullActive = false
                     pullProgress = 0f
+                    if (cfg.pullToRefreshEnabled && scrollY == 0 && !canScrollVertically(-1)) {
+                        @Suppress("DEPRECATION")
+                        val viewScale = scale.takeIf { it > 0f } ?: resources.displayMetrics.density
+                        val cssX = ev.x / viewScale
+                        val cssY = ev.y / viewScale
+                        val script = """
+                            (function(){
+                              try {
+                                if ((window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0) > 1) return false;
+                                var root = document.documentElement;
+                                if (root) {
+                                  var rs = getComputedStyle(root);
+                                  if (rs.overscrollBehaviorY === 'contain' || rs.overscrollBehaviorY === 'none') return false;
+                                }
+                                if (document.body) {
+                                  var bs = getComputedStyle(document.body);
+                                  if (bs.overscrollBehaviorY === 'contain' || bs.overscrollBehaviorY === 'none') return false;
+                                }
+                                var el = document.elementFromPoint($cssX, $cssY);
+                                while (el && el !== document.documentElement && el !== document.body) {
+                                  var cs = getComputedStyle(el);
+                                  if (cs.touchAction === 'none' || cs.overscrollBehaviorY === 'contain' || cs.overscrollBehaviorY === 'none') return false;
+                                  var oy = cs.overflowY;
+                                  if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 1 && el.scrollTop > 1) {
+                                    return false;
+                                  }
+                                  el = el.parentElement;
+                                }
+                                return true;
+                              } catch (e) {
+                                return true;
+                              }
+                            })();
+                        """.trimIndent()
+                        evaluateJavascript(script) { res ->
+                            if (gen == pullGeneration && singleTouchTracking && res == "true") {
+                                pullEligible = true
+                            }
+                        }
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     cfg.onWebViewTouch()
@@ -4628,8 +4671,8 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                         val dy = ev.y - singleTouchLastY
                         val totalDown = ev.y - singleTouchStartY
                         val totalDx = kotlin.math.abs(ev.x - singleTouchStartX)
-                        if (pullEligible && !pullActive && totalDown > touchSlop && totalDown > totalDx &&
-                            currentScrollY == 0 && !canScrollVertically(-1)
+                        if (pullEligible && !pullActive && totalDown > touchSlop && totalDown < touchSlop * 4f &&
+                            totalDown > totalDx && currentScrollY == 0 && !canScrollVertically(-1)
                         ) {
                             pullActive = true
                             if (!singleTouchSwiped) {
@@ -4673,6 +4716,7 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
                     cfg.onWebViewTouch()
                     singleTouchTracking = false
                     singleTouchSwiped = false
+                    pullGeneration++
                     if (pullActive) {
                         val shouldRefresh = ev.actionMasked == MotionEvent.ACTION_UP && pullProgress >= 1f
                         pullActive = false
@@ -4688,6 +4732,7 @@ private class ScrollingGestureWebView(context: Context) : WebView(context) {
             cfg.onWebViewTouch()
             singleTouchTracking = false
             singleTouchSwiped = false
+            pullGeneration++
             if (pullActive) {
                 pullActive = false
                 pullProgress = 0f
